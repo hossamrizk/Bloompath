@@ -25,9 +25,6 @@ dev = ["pytest", "httpx", "langgraph-cli[inmem]"]
 [tool.setuptools.packages.find]
 where = ["src"]
 
-[tool.setuptools.package-data]
-bloompath = ["adapters/static/*"]
-
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
