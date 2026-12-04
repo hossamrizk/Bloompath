@@ -26,11 +26,24 @@ class Clarification(BaseModel):
 class AnswerDraft(BaseModel):
     """The structured answer the language model submits; untrusted until verified."""
 
-    status: Status
-    answer: str
-    citations: list[Citation] = Field(default_factory=list)
-    clarification: Clarification | None = None
-    refusal_reason: str | None = None
+    status: Status = Field(description="answered | needs_clarification | refused | general. Always required.")
+    answer: str = Field(
+        description="Always required: the short sentence shown to the user, for every status "
+        "(for a refusal, a polite explanation; for a clarification, the question)."
+    )
+    citations: list[Citation] = Field(
+        default_factory=list,
+        description="Required when status is answered: every record ({table, id, fields}) or tool step "
+        "({trace_step}) from THIS turn's tool results that supports the answer.",
+    )
+    clarification: Clarification | None = Field(
+        None,
+        description="Required when status is needs_clarification: the question plus one option "
+        "{label, table, id} for every matching record returned by a tool.",
+    )
+    refusal_reason: str | None = Field(
+        None, description="Required when status is refused: why the records cannot answer this reliably."
+    )
 
 
 class TraceStep(BaseModel):

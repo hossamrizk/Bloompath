@@ -29,3 +29,18 @@ def test_build_tool_service_reads_settings(tmp_path):
     assert tools.today == date(2026, 11, 30)
     result = tools.dispatch("find_cases", {}, step=0)
     assert len(result.records) == 2 and result.truncated
+
+
+def test_build_engine_without_key_is_none(tmp_path):
+    from bloompath.composition import build_engine
+
+    assert build_engine(settings_for(tmp_path)) is None
+
+
+def test_build_engine_with_key(tmp_path):
+    from bloompath.adapters.langgraph_agent.engine import LangGraphAnswerEngine
+    from bloompath.composition import build_engine
+
+    settings = settings_for(tmp_path, llm_api_key="sk-test")
+    ensure_database(settings)
+    assert isinstance(build_engine(settings), LangGraphAnswerEngine)
