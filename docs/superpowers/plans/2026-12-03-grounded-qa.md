@@ -18,8 +18,9 @@ The LLM picks the tools and writes the wording. Code produces every fact.
 ## Global Constraints
 
 - Python 3.12. Use a `src/` layout and a single package named `bloompath`.
-- `src/bloompath/domain/` must not import fastapi, langgraph, langchain or openai. Task 3 adds a test that enforces this.
-- Configuration comes only from env vars:
+- `src/bloompath/domain/`, `ports/` and `application/` must not import fastapi, langgraph, langchain, openai or sqlite3. Task 3 adds a test that enforces this. `api/` routes depend only on the `AnswerEngine` port, never on adapters.
+- Module files are snake_case.
+- Configuration lives in `src/bloompath/infra/config.py` (`pydantic-settings`; `LLM_API_KEY` is a `SecretStr`; reads env vars and a local `.env`, ignoring unknown keys). `get_settings()` is called only in `app.py`, `studio.py` and `eval.py`, and settings are passed in explicitly. No module reads settings at import time. The env vars are:
   - `BLOOMPATH_DB_PATH` (default `data/bloompath.db`)
   - `BLOOMPATH_TODAY` (default `2026-11-30`)
   - `LLM_BASE_URL` (default `https://api.openai.com/v1`)
@@ -47,37 +48,41 @@ The LLM picks the tools and writes the wording. Code produces every fact.
 
 ## File Structure
 
+This mirrors the layering of the candidate's production project (`product-bridge`), scaled down.
+
 ```
-pyproject.toml                       deps, pytest config
-.env.example  .gitignore  README.md
-docs/ai-usage.md                     running AI-usage log
+pyproject.toml  .env.example  .gitignore  README.md  langgraph.json
+docs/ai-usage.md                         running AI-usage log
 src/bloompath/
-  config.py                          Settings.from_env()
-  seed.py                            DDL + fictional data + build_database(); CLI
-  domain/
-    models.py                        Record, ToolResult, citations, AnswerDraft, AnswerResponse, Turn, enums
-    ports.py                         CaseRepository, AnswerEngine (Protocols), AnswerEngineUnavailable
-    tools.py                         tool arg models + ToolService (dispatch, caps, aggregation, staleness)
-    verifier.py                      verify(...) -> AnswerResponse
-  adapters/
-    sqlite_repository.py             SqliteCaseRepository
-    langgraph_engine.py              LangGraphAnswerEngine (graph, LLM binding)
-    prompts.py                       SYSTEM_PROMPT
-    http_api.py                      FastAPI router
-    static/index.html                chat UI
-  app.py                             composition root: create_app(settings, engine=None)
-  eval.py                            live eval runner (opt-in)
-evals/cases.json                     labelled eval questions
-tests/
-  conftest.py                        seeded tmp DB fixture, repo, tool service
-  fakes.py                           ScriptedChatModel
-  test_config.py  test_seed_and_repository.py  test_tools.py
-  test_verifier.py  test_engine.py  test_api.py  test_architecture.py
+  domain/models.py                       Record, ToolResult, citations, AnswerDraft, AnswerResponse, Turn, enums
+  domain/verifier.py                     verify(...) -> AnswerResponse (pure rules)
+  ports/case_repository.py               CaseRepository (Protocol)
+  ports/answer_engine.py                 AnswerEngine (Protocol), AnswerEngineUnavailable
+  application/tools.py                   tool arg models + ToolService (dispatch, caps, aggregation, staleness)
+  adapters/persistence/sqlite_repository.py   SqliteCaseRepository
+  adapters/persistence/seed.py           DDL + fictional data + build_database(); CLI
+  adapters/llm/factory.py                build_llm(settings) -> ChatOpenAI
+  adapters/llm/prompts.py                SYSTEM_PROMPT
+  adapters/llm/langgraph_engine.py       make_graph(), LangGraphAnswerEngine
+  api/schemas.py                         AskRequest
+  api/routes.py                          FastAPI router (depends on AnswerEngine port only)
+  api/static/index.html                  optional chat UI (Task 8)
+  infra/config.py                        Settings (pydantic-settings), get_settings()
+  infra/logging.py                       configure_logging() (JSON-ish one-line logs)
+  composition.py                         build_engine(settings) -> AnswerEngine | None
+  app.py                                 create_app(settings=None, engine=None); `app`
+  studio.py                              module-level `graph` for LangGraph Studio
+  eval.py                                live eval runner (opt-in)
+evals/cases.json
+tests/  conftest.py  fakes.py  test_config.py  test_seed_and_repository.py  test_tools.py
+        test_verifier.py  test_engine.py  test_api.py  test_architecture.py
 ```
 
 ---
 
 ### Task 1: Project scaffold and config
+
+> **Revised after completion (candidate's decision):** config moved to `src/bloompath/infra/config.py` and rebuilt on `pydantic-settings`. It now has `SecretStr` for the key, `.env` loading, `extra="ignore"`, bounds on the ints, and a cached `get_settings()`. Tests build it with `Settings(_env_file=None, ...)` instead of `Settings.from_env({...})`. The steps below are the original record.
 
 **Files:**
 - Create: `pyproject.toml`, `.gitignore`, `.env.example`, `src/bloompath/__init__.py`, `src/bloompath/config.py`, `src/bloompath/domain/__init__.py`, `src/bloompath/adapters/__init__.py`, `docs/ai-usage.md`
@@ -123,7 +128,7 @@ def test_overrides():
 ### Task 2: Domain models, seed data, SQLite repository
 
 **Files:**
-- Create: `src/bloompath/domain/models.py`, `src/bloompath/domain/ports.py`, `src/bloompath/seed.py`, `src/bloompath/adapters/sqlite_repository.py`, `tests/conftest.py`
+- Create: `src/bloompath/domain/models.py`, `src/bloompath/ports/case_repository.py`, `src/bloompath/adapters/persistence/seed.py`, `src/bloompath/adapters/persistence/sqlite_repository.py`, `tests/conftest.py`
 - Test: `tests/test_seed_and_repository.py`
 
 **Interfaces:**
@@ -132,14 +137,14 @@ def test_overrides():
   - `CaseStatus = Literal["open","on_hold","closed","referred_out"]`
   - `ActivityType = Literal["intake","check_in","home_visit","referral","workshop"]`
   - `Record(BaseModel)`: `table: TableName`, `id: int`, `fields: dict[str, str | int | None]`, property `ref -> str` (`"cases:12"`). Dates are ISO strings. Case, activity and note records also carry display fields: `client_name`, `staff_name`, `program_name` (where relevant) and `client_id` on activities and notes.
-- Produces (`domain/ports.py`), `CaseRepository(Protocol)`:
+- Produces (`ports/case_repository.py`), `CaseRepository(Protocol)`:
   - `lookup(kind: Literal["client","staff","program"], name: str) -> list[Record]`
   - `find_cases(status: CaseStatus|None, staff_id: int|None, program_id: int|None, client_id: int|None, opened_from: date|None, opened_to: date|None) -> list[Record]`
   - `get_case_detail(case_id: int) -> list[Record]`: the case record first, then status history, activities and notes. Returns `[]` if the case isn't found.
   - `list_activities(client_id, case_id, staff_id, program_id, activity_type, date_from, date_to) -> list[Record]` (all optional; dates inclusive)
   - `search_notes(keywords: list[str], client_id, case_id, date_from, date_to) -> list[Record]`: a note matches if it contains **any** keyword, case-insensitively.
   - `entity_names() -> list[str]`: every client first and last name, staff full name and program name.
-- Produces (`seed.py`): `build_database(path: Path) -> None` (overwrites the file), and `python -m bloompath.seed [--db PATH]`.
+- Produces (`adapters/persistence/seed.py`): `build_database(path: Path) -> None` (overwrites the file), and `python -m bloompath.adapters.persistence.seed [--db PATH]`.
 - Produces (`tests/conftest.py`): fixtures `db_path` (a seeded tmp file, session scope) and `repo` (`SqliteCaseRepository(db_path)`).
 
 **Seed facts.** The implementer writes the data, but it **must** satisfy the tests below. Pinned IDs:
@@ -186,8 +191,8 @@ def test_entity_names(repo):
 ```
 
 - [ ] **Step 2: Run them.** `pytest tests/test_seed_and_repository.py -v`. Expected: FAIL (ImportError).
-- [ ] **Step 3: Implement the models and the port.** Write `Record` and the literals in `domain/models.py`, and the `CaseRepository` Protocol in `domain/ports.py`.
-- [ ] **Step 4: Implement `seed.py`.** Use DDL that follows spec §5.2, add foreign keys, and write the data as Python lists. Also seed the staleness facts that Task 3 tests:
+- [ ] **Step 3: Implement the models and the port.** Write `Record` and the literals in `domain/models.py`, and the `CaseRepository` Protocol in `ports/case_repository.py`.
+- [ ] **Step 4: Implement `adapters/persistence/seed.py`.** Use DDL that follows spec §5.2, add foreign keys, and write the data as Python lists. Also seed the staleness facts that Task 3 tests:
   - Exactly 2 open cases have no activity on or after 2026-10-31 (one of them has no activities at all).
   - One other open case's latest activity is exactly 2026-10-31.
 - [ ] **Step 5: Implement `SqliteCaseRepository(db_path: Path)`.** It joins the display names into the records. In LIKE patterns, escape `%`, `_` and `\` and use `ESCAPE '\'`. Name lookup matches first name, last name or the full name.
@@ -199,7 +204,7 @@ def test_entity_names(repo):
 ### Task 3: Domain tools (ToolService)
 
 **Files:**
-- Create: `src/bloompath/domain/tools.py`
+- Create: `src/bloompath/application/tools.py`
 - Modify: `tests/conftest.py`. Add a `tools` fixture: `ToolService(repo, date(2026,11,30), max_rows=50)`.
 - Test: `tests/test_tools.py`, `tests/test_architecture.py`
 
@@ -207,7 +212,7 @@ def test_entity_names(repo):
 - Consumes: `CaseRepository`, `Record` (Task 2).
 - Produces (`domain/models.py` additions):
   - `ToolResult(BaseModel)`: `step: int`, `tool: str`, `args: dict`, `records: list[Record]`, `aggregates: dict[str, int] | None = None`, `truncated: bool = False`
-- Produces (`domain/tools.py`):
+- Produces (`application/tools.py`):
   - Arg models: `LookupArgs(kind, name: str 1..100)`, `FindCasesArgs`, `CaseDetailArgs(case_id: int)`, `ListActivitiesArgs`, `CountCasesArgs(group_by: Literal["status","staff","program","none"], status, staff_id, program_id, client_id)`, `SearchNotesArgs(keywords: list[str] 1..5 items)`, plus optional filters, and `StaleCasesArgs(days: int = 30, 1..365)`. All of them use `extra="forbid"`.
   - `ToolSpec(name: str, description: str, args_model: type[BaseModel])`
   - `class ToolArgsError(ValueError)`, `class UnknownToolError(ValueError)`
@@ -250,10 +255,10 @@ def test_truncation(repo):
     assert len(r.records) == 2 and r.truncated
 ```
 
-`tests/test_architecture.py`: walk `src/bloompath/domain/*.py` with `ast` and assert that no import starts with `fastapi`, `langgraph`, `langchain` or `openai`.
+`tests/test_architecture.py`: walk `src/bloompath/{domain,ports,application}/*.py` with `ast` and assert that no import starts with `fastapi`, `langgraph`, `langchain`, `openai` or `sqlite3`.
 
 - [ ] **Step 2: Run them.** `pytest tests/test_tools.py tests/test_architecture.py -v`. Expected: FAIL.
-- [ ] **Step 3: Implement `ToolResult` and `domain/tools.py`.** Each spec's description is one sentence that the LLM will read. For example, `lookup_entities` should say "Returns ALL matches; if more than one, ask the user which one".
+- [ ] **Step 3: Implement `ToolResult` and `application/tools.py`.** Each spec's description is one sentence that the LLM will read. For example, `lookup_entities` should say "Returns ALL matches; if more than one, ask the user which one".
 - [ ] **Step 4: Run them.** `pytest -v`. Expected: all pass.
 - [ ] **Step 5: Commit and log.** Add an ai-usage entry, then `git commit -m "feat: domain tool service with code-side aggregation"`.
 
@@ -318,8 +323,8 @@ Rules. The verifier collects every rule violation. If there are any, it returns 
 ### Task 5: LangGraph answer engine
 
 **Files:**
-- Create: `src/bloompath/adapters/prompts.py`, `src/bloompath/adapters/langgraph_engine.py`, `src/bloompath/studio.py`, `langgraph.json`, `tests/fakes.py`
-- Modify: `src/bloompath/domain/ports.py` (add `AnswerEngine` and `AnswerEngineUnavailable`)
+- Create: `src/bloompath/adapters/llm/prompts.py`, `src/bloompath/adapters/llm/langgraph_engine.py, src/bloompath/adapters/llm/factory.py`, `src/bloompath/studio.py`, `langgraph.json`, `tests/fakes.py`
+- Modify: `src/bloompath/ports/answer_engine.py` (new: `AnswerEngine`, `AnswerEngineUnavailable`)
 - Test: `tests/test_engine.py`
 
 **Interfaces:**
@@ -330,7 +335,7 @@ Rules. The verifier collects every rule violation. If there are any, it returns 
   - `LangGraphAnswerEngine(llm: BaseChatModel, tools: ToolService, max_iterations: int)`
   - `build_llm(settings: Settings) -> ChatOpenAI`, using `base_url`, `api_key`, `model`, `temperature=0`, `timeout=30` and `max_retries=2`
   - `make_graph(llm: BaseChatModel, tools: ToolService, max_iterations: int) -> CompiledStateGraph`. The engine uses it, and so does Studio.
-  - `src/bloompath/studio.py`: `graph = make_graph(build_llm(Settings.from_env()), ToolService(...), ...)`, at module level and for LangGraph Studio only. Plus `langgraph.json` at the repo root: `{"dependencies": ["."], "graphs": {"bloompath": "./src/bloompath/studio.py:graph"}, "env": ".env"}`. Add `langgraph-cli[inmem]` to the `dev` extras.
+  - `src/bloompath/studio.py`: `graph = make_graph(build_llm(get_settings()), ToolService(...), ...)`, at module level and for LangGraph Studio only. Plus `langgraph.json` at the repo root: `{"dependencies": ["."], "graphs": {"bloompath": "./src/bloompath/studio.py:graph"}, "env": ".env"}`. Add `langgraph-cli[inmem]` to the `dev` extras.
 - Produces (`tests/fakes.py`): `ScriptedChatModel(BaseChatModel)`. It's built from `list[AIMessage | Exception]`. `bind_tools(...)` returns `self`, and each call returns (or raises) the next item. It also records the tools it was bound with in `.bound_tools`.
 
 Graph:
@@ -380,7 +385,7 @@ Graph:
   - `test_llm_exception`: the script raises `RuntimeError`, so `answer()` raises `AnswerEngineUnavailable`.
   - `test_binds_all_tools`: `bound_tools` names equal the 7 specs plus `submit_answer`.
 - [ ] **Step 2: Run them.** `pytest tests/test_engine.py -v`. Expected: FAIL.
-- [ ] **Step 3: Implement `prompts.py`, the port additions, `fakes.py` and `langgraph_engine.py`.**
+- [ ] **Step 3: Implement `adapters/llm/prompts.py`, `adapters/llm/factory.py` (`build_llm`), `ports/answer_engine.py`, `tests/fakes.py` and `adapters/llm/langgraph_engine.py`.**
 - [ ] **Step 4: Run them.** `pytest -v`. Expected: all pass.
 - [ ] **Step 5: Smoke test against the real model (manual, needs the key).** Run `python -c` with the engine on "How many open cases does Sara have?". Expected: `answered`, and the answer contains 3. Record the result in ai-usage.
 - [ ] **Step 6: Check it in Studio (manual).** Run `langgraph dev`. Expected: Studio opens, shows `agent`, `tools`, `verify` and `give_up`, and a run on "What's the status of Maria's case?" ends in `verify` with `needs_clarification`. This needs a free LangSmith login.
@@ -391,7 +396,7 @@ Graph:
 ### Task 6: HTTP API and composition root
 
 **Files:**
-- Create: `src/bloompath/adapters/http_api.py`, `src/bloompath/app.py`
+- Create: `src/bloompath/api/routes.py`, `src/bloompath/api/schemas.py` (`AskRequest`), `src/bloompath/composition.py`, `src/bloompath/app.py`
 - Test: `tests/test_api.py`
 
 **Interfaces:**
@@ -403,7 +408,7 @@ Graph:
   - Routes:
     - `POST /api/ask` returns `AnswerResponse`.
     - `GET /healthz` returns `{"status":"ok","llm_configured": bool}`.
-    - `GET /` serves `adapters/static/index.html` once Task 8 has created it (route `/static` with StaticFiles).
+    - `GET /` serves `api/static/index.html` once Task 8 has created it (route `/static` with StaticFiles).
   - If the DB file is missing at startup, `create_app` runs `build_database(settings.db_path)`.
 
 - [ ] **Step 1: Write the failing tests.** Use `TestClient(create_app(settings_with_tmp_db, engine=StubEngine(...)))`:
@@ -413,7 +418,7 @@ Graph:
   - `test_engine_unavailable_503`: the stub raises `AnswerEngineUnavailable`. Expect 503 with `{"detail": "Answering service unavailable"}`.
   - `test_no_api_key_503`: `create_app(Settings(..., llm_api_key=None))` gives a 503 with the detail `"LLM not configured: set LLM_API_KEY"`, and `/healthz` reports `llm_configured: false`.
 - [ ] **Step 2: Run them.** `pytest tests/test_api.py -v`. Expected: FAIL.
-- [ ] **Step 3: Implement `http_api.py` and `app.py`.**
+- [ ] **Step 3: Implement `api/routes.py`, `api/schemas.py`, `composition.py` and `app.py`.**
 - [ ] **Step 4: Run them.** `pytest -v`. Expected: all pass. Then run the server for real (`uvicorn bloompath.app:app`) and `curl` one question. Expected: JSON with citations.
 - [ ] **Step 5: Commit and log.** Add an ai-usage entry, then `git commit -m "feat: http api and composition root"`.
 
@@ -426,7 +431,7 @@ Graph:
 
 - [ ] **Step 1: Write the README.** It needs these sections:
   - **Demo surfaces:** Swagger at `/docs` for the product API, and `langgraph dev` (LangGraph Studio) to view the graph and step through a run.
-  - **Quick start:** venv, `pip install -e ".[dev]"`, copy `.env.example`, `python -m bloompath.seed`, `uvicorn bloompath.app:app`, `pytest`, and `python -m bloompath.eval`.
+  - **Quick start:** venv, `pip install -e ".[dev]"`, copy `.env.example`, `python -m bloompath.adapters.persistence.seed`, `uvicorn bloompath.app:app`, `pytest`, and `python -m bloompath.eval`.
   - **Example questions:** one per behaviour in spec §5.6, with a trimmed real response.
   - **Architecture:** a text diagram of the ports and adapters plus the graph, with the line "grounding rules live in the domain; LangGraph is a replaceable adapter".
   - **Key assumptions:** fixed today, the 30-day "recent", the data scope, and that history is untrusted.
@@ -443,7 +448,7 @@ Graph:
 ### Task 8: Chat UI (OPTIONAL: do it only if total time so far is under ~4h; otherwise the demo uses `/docs` + Studio and the README says "API-first; UI intentionally omitted")
 
 **Files:**
-- Create: `src/bloompath/adapters/static/index.html` (inline CSS and JS, no build step)
+- Create: `src/bloompath/api/static/index.html` (inline CSS and JS, no build step)
 - Test: `tests/test_api.py` (add `test_root_serves_ui`: `GET /` returns 200 with `text/html` and contains `id="chat"`)
 
 - [ ] **Step 1: Write the failing test, then run it.** Expected: FAIL (404).
