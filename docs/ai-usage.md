@@ -42,6 +42,15 @@ This is a running record of how AI was used to build this exercise. Entries tagg
 - **[AI]** Removed all `#` comments at my request (docstrings kept), using a tokenizer-based script so `#` characters inside strings were untouched.
 - **[Me]** *(your words)* why one file per model / one repository per table; why I commit myself.
 
+### 2026-12-04: Task 3, the tools the LLM may call
+- **[AI]** Wrote 43 tool tests and an architecture test before any code. The architecture test parses every file in `domain/`, `ports/` and `application/` and fails if one imports FastAPI, LangGraph, LangChain, OpenAI, SQLAlchemy, sqlite3, Alembic, or our own `adapters`/`api`/`infra`.
+- **[AI]** Built `application/tools/` with 7 read-only tools. Each has a strict Pydantic argument model (`extra="forbid"`, so an injected `{"sql": ...}` is rejected), a one-line description the LLM reads, and code-side logic:
+  - `count_cases` counts in Python and groups by status, staff name or program name. The count is over **all** matching rows, even when the returned records are capped (there's a test for it).
+  - `cases_without_recent_activity` uses one query for recently active cases, then marks every other open case as stale and adds `last_activity_date`. The 31 Oct boundary counts as recent.
+  - Invalid arguments come back as a short, readable error the model can retry from, not a stack trace.
+- **[AI]** Went beyond the plan: the architecture test also forbids inner layers importing our own outer layers, and the files are split into `args.py`, `errors.py` and `service.py` to match my one-class-per-file preference.
+- **[Me]** *(your words)*
+
 ## Rejected / changed suggestions
 - AI's single `models.py` + single repository class → split per table at my request (matches my production layout).
 - My initial "CRUD per table" → narrowed to read-only functions after the AI pointed out it contradicts the read-only design.

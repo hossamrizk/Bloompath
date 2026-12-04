@@ -1,3 +1,5 @@
+from datetime import date
+
 import pytest
 
 from bloompath.adapters.persistence.database import create_readonly_engine
@@ -10,6 +12,8 @@ from bloompath.adapters.persistence.repositories import (
     StaffRepository,
 )
 from bloompath.adapters.persistence.seed import build_database
+from bloompath.application.tools import ToolService
+from bloompath.ports.repositories import Repositories
 
 
 @pytest.fixture(scope="session")
@@ -54,3 +58,15 @@ def activities(engine):
 @pytest.fixture
 def notes(engine):
     return NoteRepository(engine)
+
+
+@pytest.fixture
+def repos(clients, staff, programs, cases, activities, notes):
+    return Repositories(
+        clients=clients, staff=staff, programs=programs, cases=cases, activities=activities, notes=notes
+    )
+
+
+@pytest.fixture
+def tools(repos):
+    return ToolService(repos, today=date(2026, 11, 30), max_rows=50)

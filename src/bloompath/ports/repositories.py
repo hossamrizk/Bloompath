@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from datetime import date
 from typing import Protocol
 
@@ -65,3 +66,13 @@ class NoteRepository(Protocol):
     ) -> list[Record]: ...
 
     def for_case(self, case_id: int) -> list[Record]: ...
+
+
+@dataclass(frozen=True)
+class Repositories:
+    clients: ClientRepository
+    staff: StaffRepository
+    programs: ProgramRepository
+    cases: CaseRepository
+    activities: ActivityRepository
+    notes: NoteRepository
