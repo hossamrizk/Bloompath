@@ -18,7 +18,8 @@ The LLM picks the tools and writes the wording. Code produces every fact.
 ## Global Constraints
 
 - Python 3.12. Use a `src/` layout and a single package named `bloompath`.
-- `src/bloompath/domain/`, `ports/` and `application/` must not import fastapi, langgraph, langchain, openai or sqlite3. Task 3 adds a test that enforces this. `api/` routes depend only on the `AnswerEngine` port, never on adapters.
+- Persistence: SQLAlchemy 2.0 and Alembic. The schema changes only through migrations.
+- `src/bloompath/domain/`, `ports/` and `application/` must not import fastapi, langgraph, langchain, openai, sqlite3, sqlalchemy or alembic. Task 3 adds a test that enforces this. `api/` routes depend only on the `AnswerEngine` port, never on adapters.
 - Module files are snake_case.
 - Configuration lives in `src/bloompath/infra/config.py` (`pydantic-settings`; `LLM_API_KEY` is a `SecretStr`; reads env vars and a local `.env`, ignoring unknown keys). `get_settings()` is called only in `app.py`, `studio.py` and `eval.py`, and settings are passed in explicitly. No module reads settings at import time. The env vars are:
   - `BLOOMPATH_DB_PATH` (default `data/bloompath.db`)
@@ -126,6 +127,14 @@ def test_overrides():
 ---
 
 ### Task 2: Domain models, seed data, SQLite repository
+
+> **Revised during execution (candidate's decision):** persistence uses **SQLAlchemy 2.0 + Alembic** instead of raw `sqlite3`:
+> - ORM models live in `adapters/persistence/models.py`.
+> - The schema is created only by the Alembic migration `migrations/versions/0001_initial_schema.py`, run through `migrations_runner.upgrade_to_head(url)`. `alembic.ini` is at the repo root for CLI use.
+> - `build_database` runs the migrations, then inserts the seed rows.
+> - The repository uses SQLAlchemy Core `select()` on a `mode=ro` SQLite engine, and `icontains(..., autoescape=True)` for matching.
+> - `tests/test_migrations.py` checks that the migration matches the ORM models (`compare_metadata` gives no diff) and that the seeded DB is at head.
+> - Repository methods take keyword-only filters.
 
 **Files:**
 - Create: `src/bloompath/domain/models.py`, `src/bloompath/ports/case_repository.py`, `src/bloompath/adapters/persistence/seed.py`, `src/bloompath/adapters/persistence/sqlite_repository.py`, `tests/conftest.py`
@@ -255,7 +264,7 @@ def test_truncation(repo):
     assert len(r.records) == 2 and r.truncated
 ```
 
-`tests/test_architecture.py`: walk `src/bloompath/{domain,ports,application}/*.py` with `ast` and assert that no import starts with `fastapi`, `langgraph`, `langchain`, `openai` or `sqlite3`.
+`tests/test_architecture.py`: walk `src/bloompath/{domain,ports,application}/*.py` with `ast` and assert that no import starts with `fastapi`, `langgraph`, `langchain`, `openai`, `sqlite3`, `sqlalchemy` or `alembic`.
 
 - [ ] **Step 2: Run them.** `pytest tests/test_tools.py tests/test_architecture.py -v`. Expected: FAIL.
 - [ ] **Step 3: Implement `ToolResult` and `application/tools.py`.** Each spec's description is one sentence that the LLM will read. For example, `lookup_entities` should say "Returns ALL matches; if more than one, ask the user which one".

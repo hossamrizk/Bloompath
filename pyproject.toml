@@ -12,6 +12,8 @@ dependencies = [
   "uvicorn[standard]",
   "pydantic>=2",
   "pydantic-settings>=2",
+  "sqlalchemy>=2.0",
+  "alembic>=1.13",
   "langgraph",
   "langchain-core",
   "langchain-openai",
