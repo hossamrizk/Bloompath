@@ -35,7 +35,16 @@ This is a running record of how AI was used to build this exercise. Entries tagg
 - **[Me]** *(your words)* I asked for SQLAlchemy + Alembic because… (production parity with my stack / DB portability / schema managed by migrations).
 - **[Me]** *(note)* The `domain/` folder briefly got moved into `application/` by accident in my editor. The AI noticed the failing import and asked me before changing anything.
 
+### 2026-12-04: Persistence split per table; house rules
+- **[AI]** At my request, split the ORM models into one file per table (`models/`), and the data access into one read-only repository class per table (`repositories/`) with a shared `BaseRepository` and a read-only engine factory. The ports became six per-entity Protocols.
+- **[AI]** Pushed back on full CRUD (create/update/delete), because the design is read-only by intent: the DB is opened `mode=ro`, and "close case 3" must be refused. I agreed that each repository holds only the read functions its table needs.
+- **[AI]** Rewrote the repository tests per class before the code (RED first). 39 tests pass, including the migration-vs-models check, which still passes after the split.
+- **[AI]** Removed all `#` comments at my request (docstrings kept), using a tokenizer-based script so `#` characters inside strings were untouched.
+- **[Me]** *(your words)* why one file per model / one repository per table; why I commit myself.
+
 ## Rejected / changed suggestions
+- AI's single `models.py` + single repository class → split per table at my request (matches my production layout).
+- My initial "CRUD per table" → narrowed to read-only functions after the AI pointed out it contradicts the read-only design.
 - AI's first persistence layer (raw `sqlite3` + hand-written SQL) → replaced at my request with SQLAlchemy 2.0 + Alembic.
 - AI's first config (stdlib dataclass, plain-string key) → replaced at my request with pydantic-settings + `SecretStr` in `infra/`.
 - AI-suggested Anthropic SDK → changed to OpenAI-compatible client (my call: existing credit; still provider-swappable).

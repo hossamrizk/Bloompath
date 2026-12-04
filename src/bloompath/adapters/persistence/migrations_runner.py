@@ -12,7 +12,6 @@ MIGRATIONS_DIR = Path(__file__).parent / "migrations"
 
 def alembic_config(url: str) -> Config:
     cfg = Config()
-    # ConfigParser interpolation treats '%' specially; escape it in paths/URLs.
     cfg.set_main_option("script_location", str(MIGRATIONS_DIR).replace("%", "%%"))
     cfg.set_main_option("sqlalchemy.url", url.replace("%", "%%"))
     return cfg

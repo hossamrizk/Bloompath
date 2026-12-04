@@ -11,7 +11,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env",
-        extra="ignore",  # .env may also hold LangSmith/Studio keys
+        extra="ignore",
         populate_by_name=True,
         frozen=True,
     )

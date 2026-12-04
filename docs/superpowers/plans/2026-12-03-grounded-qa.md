@@ -135,6 +135,19 @@ def test_overrides():
 > - The repository uses SQLAlchemy Core `select()` on a `mode=ro` SQLite engine, and `icontains(..., autoescape=True)` for matching.
 > - `tests/test_migrations.py` checks that the migration matches the ORM models (`compare_metadata` gives no diff) and that the seeded DB is at head.
 > - Repository methods take keyword-only filters.
+>
+> **Second revision (candidate's decision):** persistence is split per table:
+> - `adapters/persistence/models/` holds one ORM model per file, plus `base.py`. `Client.full_name` is a hybrid property.
+> - `adapters/persistence/repositories/` holds one read-only class per table, built on `BaseRepository`:
+>   - `ClientRepository`, `StaffRepository`, `ProgramRepository`: `search_by_name(name)`, `list_names()`
+>   - `CaseRepository`: `find(...)`, `get_by_id(case_id) -> Record | None`, `status_history(case_id)`
+>   - `ActivityRepository`: `find(...)`
+>   - `NoteRepository`: `search(keywords, ...)`, `for_case(case_id)`
+> - `adapters/persistence/database.py` provides `create_readonly_engine(db_path)`.
+> - The matching Protocols are in `ports/repositories.py`.
+> - The old single-port `lookup`, `get_case_detail` and `entity_names` move into `ToolService` (Task 3).
+> - Tests: `tests/test_repositories.py`. Fixtures: `engine`, `clients`, `staff`, `programs`, `cases`, `activities`, `notes`.
+> - No `#` comments in files. The candidate commits; the assistant only proposes commit messages.
 
 **Files:**
 - Create: `src/bloompath/domain/models.py`, `src/bloompath/ports/case_repository.py`, `src/bloompath/adapters/persistence/seed.py`, `src/bloompath/adapters/persistence/sqlite_repository.py`, `tests/conftest.py`
@@ -214,18 +227,18 @@ def test_entity_names(repo):
 
 **Files:**
 - Create: `src/bloompath/application/tools.py`
-- Modify: `tests/conftest.py`. Add a `tools` fixture: `ToolService(repo, date(2026,11,30), max_rows=50)`.
+- Modify: `tests/conftest.py`. Add a `repos` fixture (`Repositories(...)` from the per-table fixtures) and a `tools` fixture: `ToolService(repos, date(2026,11,30), max_rows=50)`.
 - Test: `tests/test_tools.py`, `tests/test_architecture.py`
 
 **Interfaces:**
-- Consumes: `CaseRepository`, `Record` (Task 2).
+- Consumes: the six repository ports in `ports/repositories.py` and `Record` (Task 2). Add to `ports/repositories.py` a frozen dataclass `Repositories(clients, staff, programs, cases, activities, notes)` so the service takes one argument.
 - Produces (`domain/models.py` additions):
   - `ToolResult(BaseModel)`: `step: int`, `tool: str`, `args: dict`, `records: list[Record]`, `aggregates: dict[str, int] | None = None`, `truncated: bool = False`
 - Produces (`application/tools.py`):
   - Arg models: `LookupArgs(kind, name: str 1..100)`, `FindCasesArgs`, `CaseDetailArgs(case_id: int)`, `ListActivitiesArgs`, `CountCasesArgs(group_by: Literal["status","staff","program","none"], status, staff_id, program_id, client_id)`, `SearchNotesArgs(keywords: list[str] 1..5 items)`, plus optional filters, and `StaleCasesArgs(days: int = 30, 1..365)`. All of them use `extra="forbid"`.
   - `ToolSpec(name: str, description: str, args_model: type[BaseModel])`
   - `class ToolArgsError(ValueError)`, `class UnknownToolError(ValueError)`
-  - `ToolService(repo: CaseRepository, today: date, max_rows: int)` with:
+  - `ToolService(repos: Repositories, today: date, max_rows: int)` with:
     - `.specs() -> list[ToolSpec]`. Tool names: `lookup_entities`, `find_cases`, `get_case_detail`, `list_activities`, `count_cases`, `search_notes`, `cases_without_recent_activity`.
     - `.dispatch(name: str, args: dict, step: int) -> ToolResult`. Raises `ToolArgsError` or `UnknownToolError`.
     - `.entity_names() -> list[str]`
@@ -233,7 +246,10 @@ def test_entity_names(repo):
 
 Behaviour:
 - **Truncation:** records are capped at `max_rows`, and `truncated=True` is set when the cap cuts results off.
-- **`count_cases`:** gets the rows from `repo.find_cases` and aggregates them in Python. `aggregates` maps each group label (a status value, staff name or program name, or `"total"` for `none`) to its count, and always includes `"total"`. Records are the counted cases, capped.
+- **`lookup_entities`:** dispatches on `kind` to `clients`, `staff` or `programs` `.search_by_name`.
+- **`get_case_detail`:** returns `cases.get_by_id`, then `cases.status_history`, `activities.find(case_id=...)` and `notes.for_case`. An unknown case returns `[]`.
+- **`entity_names()`:** the union of the three `list_names()`.
+- **`count_cases`:** gets the rows from `cases.find` and aggregates them in Python. `aggregates` maps each group label (a status value, staff name or program name, or `"total"` for `none`) to its count, and always includes `"total"`. Records are the counted cases, capped.
 - **`cases_without_recent_activity`:** takes the open cases and finds where the latest activity date is earlier than `today - timedelta(days)`, or where there's no activity at all. Records are those cases.
 
 - [ ] **Step 1: Write the failing tests**
@@ -259,8 +275,8 @@ def test_bad_args(tools):
     with pytest.raises(ToolArgsError): tools.dispatch("find_cases", {"sql": "DROP"}, step=0)
     with pytest.raises(UnknownToolError): tools.dispatch("run_sql", {}, step=0)
 
-def test_truncation(repo):
-    r = ToolService(repo, date(2026,11,30), max_rows=2).dispatch("find_cases", {}, step=0)
+def test_truncation(repos):
+    r = ToolService(repos, date(2026,11,30), max_rows=2).dispatch("find_cases", {}, step=0)
     assert len(r.records) == 2 and r.truncated
 ```
 

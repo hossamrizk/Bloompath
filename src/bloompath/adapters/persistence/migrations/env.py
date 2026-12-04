@@ -8,7 +8,7 @@ from sqlalchemy import create_engine, pool
 from bloompath.adapters.persistence.models import Base
 
 config = context.config
-if config.config_file_name is not None:  # only when run via the alembic CLI
+if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 target_metadata = Base.metadata
@@ -32,7 +32,6 @@ def run_migrations_offline() -> None:
 def run_migrations_online() -> None:
     engine = create_engine(_url(), poolclass=pool.NullPool)
     with engine.connect() as connection:
-        # batch mode: SQLite can't ALTER most constraints in place
         context.configure(connection=connection, target_metadata=target_metadata, render_as_batch=True)
         with context.begin_transaction():
             context.run_migrations()

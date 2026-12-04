@@ -66,7 +66,6 @@ CLIENTS = [
     (15, "Yusuf", "Demir", "1981-09-21", "2026-06-25"),
 ]
 
-# (id, client_id, program_id, assigned_staff_id, status, opened_on, closed_on)
 CASES = [
     (1, 1, 1, 1, "open", "2026-06-02", None),
     (2, 2, 2, 6, "open", "2026-07-14", None),
@@ -86,7 +85,6 @@ CASES = [
     (16, 1, 2, 4, "closed", "2025-11-01", "2026-02-28"),
 ]
 
-# (case_id, status, changed_on, changed_by_staff_id); ids assigned on insert
 STATUS_HISTORY = [
     (1, "open", "2026-06-02", 1),
     (2, "open", "2026-07-14", 6),
@@ -115,7 +113,6 @@ STATUS_HISTORY = [
     (16, "closed", "2026-02-28", 4),
 ]
 
-# (case_id, staff_id, activity_type, activity_date, duration_minutes)
 ACTIVITIES = [
     (1, 1, "intake", "2026-06-02", 60),
     (1, 1, "home_visit", "2026-09-10", 90),
@@ -145,7 +142,6 @@ ACTIVITIES = [
     (9, 5, "referral", "2026-06-20", 20),
     (10, 4, "intake", "2026-09-15", 60),
     (10, 4, "check_in", "2026-10-31", 30),
-    # case 11: deliberately no activities
     (12, 4, "intake", "2026-01-20", 60),
     (12, 4, "workshop", "2026-04-14", 120),
     (13, 3, "intake", "2026-07-01", 45),
@@ -158,7 +154,6 @@ ACTIVITIES = [
     (16, 4, "workshop", "2026-01-15", 120),
 ]
 
-# (case_id, author_staff_id, created_on, body)
 NOTES = [
     (1, 1, "2026-06-02",
      "Intake completed. Client is staying with a relative and needs stable housing within 60 days."),
@@ -232,7 +227,7 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
 
     if args.db is None:
-        from bloompath.infra.config import get_settings  # entry point: settings read here only
+        from bloompath.infra.config import get_settings
 
         args.db = get_settings().db_path
     build_database(args.db)
