@@ -2,6 +2,7 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, timedelta
+from typing import NamedTuple
 
 from pydantic import BaseModel, ValidationError
 
@@ -18,9 +19,15 @@ from bloompath.application.tools.errors import ToolArgsError, UnknownToolError
 from bloompath.domain.models import Record, ToolResult
 from bloompath.ports.repositories import Repositories
 
-Outcome = tuple[list[Record], dict[str, int] | None]
+
+class Outcome(NamedTuple):
+    records: list[Record]
+    aggregates: dict[str, int] | None = None
+    guidance: str | None = None
+
 
 GROUP_LABEL_FIELD = {"status": "status", "staff": "staff_name", "program": "program_name"}
+KIND_PLURAL = {"client": "clients", "staff": "staff members", "program": "programs"}
 
 
 @dataclass(frozen=True)
@@ -124,14 +131,15 @@ class ToolService:
         except ValidationError as error:
             raise ToolArgsError(f"Invalid arguments for {name}: {_format_validation_error(error)}") from error
 
-        records, aggregates = tool.run(parsed)
+        outcome = Outcome(*tool.run(parsed))
         return ToolResult(
             step=step,
             tool=name,
             args=parsed.model_dump(mode="json", exclude_none=True),
-            records=records[: self._max_rows],
-            aggregates=aggregates,
-            truncated=len(records) > self._max_rows,
+            records=outcome.records[: self._max_rows],
+            aggregates=outcome.aggregates,
+            truncated=len(outcome.records) > self._max_rows,
+            guidance=outcome.guidance,
         )
 
     def entity_names(self) -> list[str]:
@@ -140,7 +148,14 @@ class ToolService:
 
     def _lookup_entities(self, args: LookupArgs) -> Outcome:
         repository = {"client": self._repos.clients, "staff": self._repos.staff, "program": self._repos.programs}
-        return repository[args.kind].search_by_name(args.name), None
+        matches = repository[args.kind].search_by_name(args.name)
+        guidance = None
+        if len(matches) > 1:
+            guidance = (
+                f"{len(matches)} {KIND_PLURAL[args.kind]} match '{args.name}'. Unless the user's question "
+                "already says which one, do not continue: submit needs_clarification with each of them as an option."
+            )
+        return Outcome(matches, guidance=guidance)
 
     def _find_cases(self, args: FindCasesArgs) -> Outcome:
         return self._repos.cases.find(**args.model_dump(include=set(FindCasesArgs.model_fields))), None
@@ -182,4 +197,8 @@ class ToolService:
             dates = [a.fields["activity_date"] for a in self._repos.activities.find(case_id=case.id)]
             last_activity = max(dates) if dates else None
             stale.append(case.model_copy(update={"fields": {**case.fields, "last_activity_date": last_activity}}))
-        return stale, None
+        guidance = (
+            f"Window used: no activity since {cutoff.isoformat()} (the last {args.days} days). "
+            "State this window in the answer."
+        )
+        return Outcome(stale, guidance=guidance)

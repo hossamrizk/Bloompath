@@ -14,6 +14,7 @@ def _tool_message(result: ToolResult, tool_call_id: str) -> ToolMessage:
         "records": [record.model_dump() for record in result.records],
         "aggregates": result.aggregates,
         "truncated": result.truncated,
+        "guidance": result.guidance,
     }
     return ToolMessage(content=json.dumps(payload), tool_call_id=tool_call_id)
 

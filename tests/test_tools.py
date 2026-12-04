@@ -108,6 +108,21 @@ def test_stale_cases_depend_on_today(repos):
     assert len(later.dispatch("cases_without_recent_activity", {"days": 30}, step=0).records) > 2
 
 
+def test_stale_cases_tell_the_model_which_window_was_used(tools):
+    r = tools.dispatch("cases_without_recent_activity", {}, step=0)
+    assert "since 2026-10-31" in r.guidance and "last 30 days" in r.guidance
+
+
+def test_ambiguous_lookup_tells_the_model_to_ask_which_one(tools):
+    r = tools.dispatch("lookup_entities", {"kind": "client", "name": "Maria"}, step=0)
+    assert "2 clients match 'Maria'" in r.guidance
+    assert "needs_clarification" in r.guidance
+
+
+def test_unambiguous_lookup_has_no_guidance(tools):
+    assert tools.dispatch("lookup_entities", {"kind": "client", "name": "Maria Lopez"}, step=0).guidance is None
+
+
 def test_truncation(repos):
     r = ToolService(repos, today=date(2026, 11, 30), max_rows=2).dispatch("find_cases", {}, step=0)
     assert len(r.records) == 2 and r.truncated

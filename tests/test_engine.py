@@ -122,6 +122,17 @@ def test_tool_message_carries_step_and_records(tools):
     assert payload["records"][0]["table"] == "cases" and payload["records"][0]["id"] == 3
 
 
+def test_tool_message_carries_the_tools_guidance(tools):
+    eng, llm = engine(
+        tools,
+        call("lookup_entities", kind="client", name="Maria"),
+        submit(status="refused", answer="Stopping.", refusal_reason="test"),
+    )
+    eng.answer("Maria's case?", "thread-1")
+    payload = json.loads([m for m in llm.received[1] if isinstance(m, ToolMessage)][-1].content)
+    assert "2 clients match 'Maria'" in payload["guidance"]
+
+
 def test_parallel_tool_calls_get_sequential_steps(tools):
     both = AIMessage(
         content="",
