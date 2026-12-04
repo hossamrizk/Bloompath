@@ -109,7 +109,9 @@ Each tool validates its inputs with Pydantic, runs parameterized queries, and re
 
 **Facts come from code, not the model's wording (builder's call).** The model only lists the record IDs that back its answer. The server **hydrates `items` from those IDs** using the trace's returned rows, so the structured data can never be misstated. Any integer the model writes in `answer` must also appear in the cited tool results (for example a `count_cases` total or a row count). If it doesn't, the answer is rejected. This is a cheap heuristic, and the README lists it as a known limit, since prose can still paraphrase wrongly in ways a number check won't catch.
 
-**History (builder's call).** `history` is text-only `{role, content}` turns. The trace and the set of allowed IDs start empty each turn, so a reply to a clarification ("Maria Lopez, client 3") calls tools again. The server never trusts records the client sends back.
+**History (revised 2026-12-04, candidate's decision: server-side threads).** Conversations are kept server-side per `thread_id` by a LangGraph checkpointer, injected into the engine (`InMemorySaver` by default; a persistent saver for production). The client sends `{question, thread_id?}`. Each turn still verifies only against its own tool results (`start_turn` resets them), and numbers are trusted only from the latest question.
+
+~~**History (builder's call).** `history` is text-only `{role, content}` turns. The trace and the set of allowed IDs start empty each turn, so a reply to a clarification ("Maria Lopez, client 3") calls tools again. The server never trusts records the client sends back.~~
 
 Tests drive the graph with a scripted fake chat model (a LangChain fake/stub that emits predefined tool calls), so the graph, the verification and the error paths are tested without network access. Domain and verifier tests don't touch LangGraph at all.
 

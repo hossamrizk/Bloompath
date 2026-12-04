@@ -1,6 +1,6 @@
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Discriminator, Field, Tag
 
 from bloompath.domain.models.record import TableName
 
@@ -25,4 +25,13 @@ class QueryCitation(BaseModel):
     trace_step: int
 
 
-Citation = Annotated[RecordCitation | QueryCitation, Field(discriminator="kind")]
+def _citation_kind(value: Any) -> str:
+    if isinstance(value, dict):
+        return value.get("kind") or ("query" if "trace_step" in value else "record")
+    return getattr(value, "kind", "record")
+
+
+Citation = Annotated[
+    Annotated[RecordCitation, Tag("record")] | Annotated[QueryCitation, Tag("query")],
+    Discriminator(_citation_kind),
+]

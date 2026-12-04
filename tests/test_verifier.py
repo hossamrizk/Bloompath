@@ -241,3 +241,14 @@ def test_zero_is_not_free_when_results_exist():
 def test_zero_allowed_for_empty_query_result():
     empty = result(0, "find_cases", [], {"status": "open", "staff_id": 9})
     assert check(answered("There are 0 open cases for that staff member.", QueryCitation(trace_step=0)), [empty]).status == "answered"
+
+
+def test_reject_builds_refusal_with_errors_and_trace():
+    from bloompath.domain.verifier import reject
+
+    response = reject("step_limit", ["no answer after 6 model calls"], [CASE_12])
+    assert response.status == "refused"
+    assert response.refusal_reason == "step_limit"
+    assert response.answer == REJECTION_ANSWER
+    assert response.verification_errors == ["no answer after 6 model calls"]
+    assert [s.tool for s in response.trace] == ["find_cases"]

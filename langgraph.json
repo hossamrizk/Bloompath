@@ -1,0 +1,7 @@
+{
+  "dependencies": ["."],
+  "graphs": {
+    "bloompath": "./src/bloompath/studio.py:graph"
+  },
+  "env": ".env"
+}

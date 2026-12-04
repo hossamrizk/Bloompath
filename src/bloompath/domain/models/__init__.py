@@ -7,7 +7,6 @@ from bloompath.domain.models.answer import (
     TraceStep,
 )
 from bloompath.domain.models.citation import Citation, QueryCitation, RecordCitation
-from bloompath.domain.models.conversation import Turn
 from bloompath.domain.models.record import (
     ActivityType,
     CaseStatus,
@@ -35,5 +34,4 @@ __all__ = [
     "TableName",
     "ToolResult",
     "TraceStep",
-    "Turn",
 ]

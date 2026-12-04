@@ -347,6 +347,21 @@ Rules. The verifier collects every rule violation. If there are any, it returns 
 
 ### Task 5: LangGraph answer engine
 
+> **Revised during execution (candidate's decision):** `adapters/llm/` holds LLM providers only (`factory.py`). The agent lives in `adapters/langgraph_agent/`:
+> - `state.py`, `prompts.py`, `tool_schemas.py`, `messages.py`, `routing.py` (`Router` and the node names)
+> - `nodes/`: `start_turn`, `AgentNode`, `ToolsNode`, `VerifyNode`, `GiveUpNode`
+> - `graph.py` (`make_graph`, wiring only) and `engine.py` (`LangGraphAnswerEngine`)
+>
+> Other changes:
+> - The domain verifier exposes `reject(reason, errors, results)`.
+> - A `start_turn` node resets per-turn state, and `verify`/`give_up` answer pending tool calls, so persisted threads stay valid for OpenAI (a bug found on the first real Studio run).
+> - Tests: `tests/test_engine.py`, `tests/test_routing.py`.
+> - **Conversation memory (candidate's decision):**
+>   - The port is `AnswerEngine.answer(question, thread_id)`.
+>   - `LangGraphAnswerEngine(llm, tools, max_iterations, checkpointer=None)` defaults to `InMemorySaver`.
+>   - `Turn` and `history_to_messages` are removed.
+>   - Task 6's `AskRequest` becomes `{question, thread_id: str | None}`. The server generates a UUID4 when it's missing, and the response includes `thread_id`.
+
 **Files:**
 - Create: `src/bloompath/adapters/llm/prompts.py`, `src/bloompath/adapters/llm/langgraph_engine.py, src/bloompath/adapters/llm/factory.py`, `src/bloompath/studio.py`, `langgraph.json`, `tests/fakes.py`
 - Modify: `src/bloompath/ports/answer_engine.py` (new: `AnswerEngine`, `AnswerEngineUnavailable`)
@@ -427,7 +442,7 @@ Graph:
 **Interfaces:**
 - Consumes: `AnswerEngine`, `AnswerEngineUnavailable`, `AnswerResponse`, `Turn`, `Settings`, `SqliteCaseRepository`, `ToolService`, `LangGraphAnswerEngine`, `build_llm`.
 - Produces:
-  - `AskRequest(question: str 1..1000, stripped, not blank; history: list[Turn] = [], max 20)`
+  - `AskRequest(question: str 1..1000, stripped, not blank; thread_id: str | None = None)`. If `thread_id` is missing, the server creates a UUID4. Response: `AskResponse(thread_id: str, **AnswerResponse)`.
   - `create_app(settings: Settings | None = None, engine: AnswerEngine | None = None) -> FastAPI`. It builds the real engine only when `engine is None` and `settings.llm_api_key` is set. Otherwise the engine is unset.
   - Module-level `app = create_app()`, for `uvicorn bloompath.app:app`.
   - Routes:
@@ -438,8 +453,8 @@ Graph:
 
 - [ ] **Step 1: Write the failing tests.** Use `TestClient(create_app(settings_with_tmp_db, engine=StubEngine(...)))`:
   - `test_ask_returns_engine_response`: 200, and the body's `status` and `citations` round-trip.
-  - `test_history_passed_through`: the stub records that it received `Turn`s.
-  - `test_empty_question_422` (`"   "`), `test_too_long_question_422` (1001 chars), `test_too_much_history_422` (21 turns).
+  - `test_thread_id_generated_and_reused`: with no thread_id the response carries a new UUID, and passing it back reaches the engine unchanged.
+  - `test_empty_question_422` (`"   "`), `test_too_long_question_422` (1001 chars), `test_bad_thread_id_422` (over 100 chars).
   - `test_engine_unavailable_503`: the stub raises `AnswerEngineUnavailable`. Expect 503 with `{"detail": "Answering service unavailable"}`.
   - `test_no_api_key_503`: `create_app(Settings(..., llm_api_key=None))` gives a 503 with the detail `"LLM not configured: set LLM_API_KEY"`, and `/healthz` reports `llm_configured: false`.
 - [ ] **Step 2: Run them.** `pytest tests/test_api.py -v`. Expected: FAIL.

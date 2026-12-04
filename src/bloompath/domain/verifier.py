@@ -44,13 +44,7 @@ def verify(
         errors = _check_general(draft, entity_names)
 
     if errors:
-        return AnswerResponse(
-            status="refused",
-            answer=REJECTION_ANSWER,
-            refusal_reason="verification_failed",
-            verification_errors=errors,
-            trace=trace,
-        )
+        return reject("verification_failed", errors, results)
 
     return AnswerResponse(
         status=draft.status,
@@ -60,6 +54,17 @@ def verify(
         clarification=draft.clarification,
         refusal_reason=draft.refusal_reason,
         trace=trace,
+    )
+
+
+def reject(reason: str, errors: list[str], results: list[ToolResult]) -> AnswerResponse:
+    """A refusal that explains why no answer is given, keeping the trace of what was tried."""
+    return AnswerResponse(
+        status="refused",
+        answer=REJECTION_ANSWER,
+        refusal_reason=reason,
+        verification_errors=errors,
+        trace=[_trace_step(result) for result in results],
     )
 
 
