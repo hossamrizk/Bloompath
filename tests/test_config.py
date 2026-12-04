@@ -62,3 +62,18 @@ def test_invalid_value_fails_fast(monkeypatch):
 
 def test_get_settings_is_cached():
     assert get_settings() is get_settings()
+
+
+@pytest.mark.parametrize(
+    "name,value",
+    [
+        ("BLOOMPATH_MAX_ROWS", "0"),
+        ("BLOOMPATH_MAX_ROWS", "501"),
+        ("BLOOMPATH_MAX_ITERATIONS", "0"),
+        ("BLOOMPATH_MAX_ITERATIONS", "21"),
+    ],
+)
+def test_out_of_range_limits_rejected(monkeypatch, name, value):
+    monkeypatch.setenv(name, value)
+    with pytest.raises(ValueError):
+        Settings(_env_file=None)

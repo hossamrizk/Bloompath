@@ -1,10 +1,3 @@
-"""Runtime configuration.
-
-Read from environment variables (and a local `.env`, if present). Settings are
-loaded by the composition root and passed in explicitly; nothing reads them at
-import time.
-"""
-
 from __future__ import annotations
 
 from datetime import date
