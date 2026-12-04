@@ -51,7 +51,16 @@ This is a running record of how AI was used to build this exercise. Entries tagg
 - **[AI]** Went beyond the plan: the architecture test also forbids inner layers importing our own outer layers, and the files are split into `args.py`, `errors.py` and `service.py` to match my one-class-per-file preference.
 - **[Me]** *(your words)*
 
+### 2026-12-04: Task 4, the citation verifier
+- **[AI]** Wrote 30 verifier tests first, covering: fabricated citations, an answer with no citations, unknown fields, bad trace steps, invented numbers, numbers allowed from the question / cited dates / note text, clarification options that must come from tool results, refusals needing a reason, `general` replies that must not leak names or record IDs, and a record "injected" through the chat history.
+- **[AI]** Implemented `domain/verifier.py` as pure Python. Items in the response are re-read from the tool output, never taken from the model's draft. Any violation turns the answer into a refusal that lists **every** problem.
+- **[AI]** While reviewing its own code, found that `0` was always an allowed number, so "Sara has 0 open cases" would pass against a count of 3. It wrote a failing test, then fixed it.
+- **[AI]** Proved the tests guard the rules by temporarily disabling each main rule (numbers, fabricated records, clarification options, name leaks): every time, the tests went red.
+- **[AI]** Split `domain/models.py` into a `domain/models/` package (record, tool result, citation, answer, conversation), with imports unchanged.
+- **[Me]** I asked what happens when the model calls the *wrong but valid* tool (e.g. James's ID for a question about Sara). The AI explained that it isn't detectable at dispatch time; the defences are tool descriptions, the prompt, self-correction, the verifier (for wrong numbers or records), the visible trace and citations, and the live eval. It proposed an extra "names in the answer must be in the cited records" rule; **I decided not to add it.** *(add your reasoning)*
+
 ## Rejected / changed suggestions
+- AI-proposed rule "names in the answer must appear in the cited records" → declined by me.
 - AI's single `models.py` + single repository class → split per table at my request (matches my production layout).
 - My initial "CRUD per table" → narrowed to read-only functions after the AI pointed out it contradicts the read-only design.
 - AI's first persistence layer (raw `sqlite3` + hand-written SQL) → replaced at my request with SQLAlchemy 2.0 + Alembic.

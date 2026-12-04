@@ -1,7 +1,3 @@
-"""Core data shapes shared by every layer. Plain Pydantic, no framework imports."""
-
-from __future__ import annotations
-
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
@@ -34,16 +30,3 @@ class Record(BaseModel):
     @property
     def ref(self) -> str:
         return f"{self.table}:{self.id}"
-
-
-class ToolResult(BaseModel):
-    """What one tool call returned; `step` is its position in the request's trace."""
-
-    model_config = ConfigDict(frozen=True)
-
-    step: int
-    tool: str
-    args: dict
-    records: list[Record]
-    aggregates: dict[str, int] | None = None
-    truncated: bool = False
