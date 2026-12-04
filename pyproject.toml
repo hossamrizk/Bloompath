@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bloompath"
+version = "0.1.0"
+description = "Grounded Q&A over fictional case-management data"
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi",
+  "uvicorn[standard]",
+  "pydantic>=2",
+  "langgraph",
+  "langchain-core",
+  "langchain-openai",
+]
+
+[project.optional-dependencies]
+dev = ["pytest", "httpx", "langgraph-cli[inmem]"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+bloompath = ["adapters/static/*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
